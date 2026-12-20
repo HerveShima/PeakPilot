@@ -3,6 +3,8 @@
 **Which buildings waste power while they are probably empty, when will
 tomorrow's peak hit, and what could shifting flexible load save?**
 
+**Live dashboard:** https://herveshima.github.io/PeakPilot/
+
 PeakPilot is a building-energy forecasting and waste-flagging tool built
 by Shima Herve Ndikuryayo. It uses real hourly electricity meter data,
 forecasts the next day's load, flags probably-empty hours that run far
