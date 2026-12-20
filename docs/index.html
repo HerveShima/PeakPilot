@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PeakPilot - building energy waste forecaster</title>
+<style>
+  :root{
+    --green:#0c3b2e; --green2:#14624c; --mint:#dff2e7; --paper:#faf7f0;
+    --ink:#17211c; --muted:#5c6b62; --line:#e2ddd0; --amber:#e9a13b; --red:#c0532f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--paper);color:var(--ink)}
+  header{background:var(--green);color:#fff;padding:28px 24px 22px}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+  header .wrap{padding:0}
+  h1{margin:0;font-size:34px;letter-spacing:-.5px}
+  h1 span{color:#8fd6b4}
+  .sub{margin:6px 0 0;color:#cfe6da;max-width:720px;line-height:1.5}
+  .badge{display:inline-block;margin-top:14px;background:rgba(255,255,255,.12);
+    border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:5px 12px;font-size:13px}
+  main{padding:22px 0 40px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px}
+  .kpi .label{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+  .kpi .value{font-size:30px;font-weight:750;margin:6px 0 2px}
+  .kpi .note{font-size:13px;color:var(--muted);line-height:1.45}
+  .grid{display:grid;grid-template-columns:1.6fr 1fr;gap:14px;margin-top:14px}
+  @media(max-width:860px){.grid{grid-template-columns:1fr}}
+  h2{font-size:18px;margin:0 0 4px}
+  .hint{font-size:13px;color:var(--muted);margin:0 0 12px;line-height:1.5}
+  canvas{width:100%;height:280px;display:block}
+  .legend{font-size:13px;color:var(--muted);display:flex;gap:18px;flex-wrap:wrap;margin-top:8px}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+  input[type=range]{width:100%;accent-color:var(--green2)}
+  .sim-out{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+  .sim-out div{background:var(--mint);border-radius:12px;padding:12px}
+  .sim-out .v{font-size:20px;font-weight:750}
+  .sim-out .l{font-size:12px;color:var(--muted)}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:right;padding:9px 8px;border-bottom:1px solid var(--line)}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+  tbody tr{cursor:pointer}
+  tbody tr:hover,tbody tr.selected{background:var(--mint)}
+  .full{margin-top:14px}
+  .assumptions{font-size:13.5px;line-height:1.65;color:#33413a}
+  footer{color:var(--muted);font-size:13px;line-height:1.6;padding:0 0 34px}
+  .warn{color:var(--red);font-weight:650}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Peak<span>Pilot</span></h1>
+    <p class="sub">Which buildings waste power while they are probably empty,
+    when will tomorrow's peak hit, and what could shifting flexible load save?</p>
+    <span class="badge" id="demoBadge"></span>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="kpis" id="kpis"></section>
+
+  <section class="grid">
+    <div class="card">
+      <h2>Forecast vs actual, all 36 buildings</h2>
+      <p class="hint" id="chartHint"></p>
+      <canvas id="portfolioChart" width="900" height="420"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#14624c"></span>Forecast</span>
+        <span><span class="dot" style="background:#e9a13b"></span>Actual</span>
+        <span><span class="dot" style="background:#c0532f"></span>Peak window</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Load-shift simulator</h2>
+      <p class="hint">Move flexible load out of the peak window into the
+      night hours (00:00-06:00). Total energy stays the same; only timing changes.</p>
+      <label for="share"><strong id="shareLabel"></strong></label>
+      <input id="share" type="range" min="0" max="30" value="15" step="1">
+      <div class="sim-out" id="simOut"></div>
+      <p class="hint" style="margin-top:12px">Cost uses editable scenario prices:
+      $0.22/kWh at peak, $0.11/kWh off-peak. Savings are estimates, not verified savings.</p>
+    </div>
+  </section>
+
+  <section class="card full">
+    <h2>Buildings to check first</h2>
+    <p class="hint">Probably-empty hours in 2017 (nights and weekends) where use was
+    far above the building's own typical empty level learned from 2016.
+    Click a building to see its demo-day profile. A flag means "go check", not proof of waste.</p>
+    <div style="overflow-x:auto">
+    <table>
+      <thead><tr>
+        <th>Building</th><th>Use</th><th>Size (sq ft)</th><th>Flagged hours</th>
+        <th>Excess kWh</th><th>Est. cost</th><th>Est. CO2</th>
+      </tr></thead>
+      <tbody id="wasteTable"></tbody>
+    </table>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card">
+      <h2 id="buildingTitle">Building profile</h2>
+      <p class="hint" id="buildingHint"></p>
+      <canvas id="buildingChart" width="900" height="420"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#14624c"></span>Forecast</span>
+        <span><span class="dot" style="background:#e9a13b"></span>Actual</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Assumptions, stated plainly</h2>
+      <div class="assumptions" id="assumptions"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  Data: Building Data Genome Project 2 (hourly electricity, 2016-2017),
+  CC BY-SA 4.0. Miller et al., <em>Scientific Data</em> 7, 368 (2020).
+  Model trained on 2016, tested on 2017. Baseline: same hour last week.
+  CO2 factor: EPA eGRID2023 U.S. average, 0.350 kg CO2e/kWh.
+  Buildings are anonymized; this is not Augustana meter data yet.
+</footer>
+
+<script src="data.js"></script>
+<script>
+const D = window.PEAKPILOT_DATA;
+const fmt = (n, d=0) => n.toLocaleString("en-US",{maximumFractionDigits:d,minimumFractionDigits:d});
+const money = n => "$" + fmt(n);
+const m = D.metrics, w = D.waste_total;
+
+document.getElementById("demoBadge").textContent =
+  `Demo day: ${D.demo_date} (highest forecast summer weekday peak) · forecast peak ${D.peak_hour}:00`;
+document.getElementById("chartHint").textContent =
+  `Hourly portfolio load in kW on ${D.demo_date}. The model never saw 2017 during training.`;
+
+document.getElementById("kpis").innerHTML = `
+  <div class="card kpi"><div class="label">Forecast error (2017 test)</div>
+    <div class="value">${fmt(m.model_wape*100,1)}% WAPE</div>
+    <div class="note">Same-hour-last-week baseline: ${fmt(m.baseline_wape*100,1)}%.
+    PeakPilot is ${fmt(m.wape_improvement_pct,0)}% more accurate.</div></div>
+  <div class="card kpi"><div class="label">Buildings analyzed</div>
+    <div class="value">${m.buildings}</div>
+    <div class="note">18 Education + 18 Office, real hourly meters,
+    ${fmt(m.train_rows+m.test_rows)} building-hours.</div></div>
+  <div class="card kpi"><div class="label">Flagged empty-hour excess, 2017</div>
+    <div class="value">${fmt(w.excess_kwh/1e6,2)} GWh</div>
+    <div class="note">${fmt(w.flagged_hours)} flagged hours above each building's
+    typical empty level. A prompt to check, not verified waste.</div></div>
+  <div class="card kpi"><div class="label">Estimated value of that excess</div>
+    <div class="value">${money(w.est_cost_usd)}</div>
+    <div class="note">About ${fmt(w.est_co2_kg/1000)} metric tons CO2e at the EPA
+    U.S. average grid factor. Estimates, with assumptions below.</div></div>`;
+
+function drawChart(canvas, actual, forecast, peakWindow=[]) {
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width, H = canvas.height, pad = {l:64,r:16,t:18,b:38};
+  const max = Math.max(...actual, ...forecast) * 1.12;
+  const x = h => pad.l + (W-pad.l-pad.r) * h/23;
+  const y = v => H-pad.b - (H-pad.t-pad.b) * v/max;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle = "rgba(192,83,47,.10)";
+  peakWindow.forEach(h => ctx.fillRect(x(h)-12, pad.t, 24, H-pad.t-pad.b));
+  ctx.strokeStyle = "#e2ddd0"; ctx.fillStyle = "#5c6b62";
+  ctx.font = "20px Inter, sans-serif"; ctx.lineWidth = 1;
+  for (let i=0;i<=4;i++){
+    const v = max*i/4, yy = y(v);
+    ctx.beginPath(); ctx.moveTo(pad.l,yy); ctx.lineTo(W-pad.r,yy); ctx.stroke();
+    ctx.fillText(fmt(v), 4, yy+6);
+  }
+  [0,6,12,18,23].forEach(h => ctx.fillText(h+":00", x(h)-18, H-10));
+  const line = (series,color) => {
+    ctx.strokeStyle=color; ctx.lineWidth=4; ctx.lineJoin="round"; ctx.beginPath();
+    series.forEach((v,h)=> h?ctx.lineTo(x(h),y(v)):ctx.moveTo(x(h),y(v)));
+    ctx.stroke();
+  };
+  line(actual,"#e9a13b"); line(forecast,"#14624c");
+}
+
+drawChart(document.getElementById("portfolioChart"),
+          D.portfolio_actual, D.portfolio_forecast, D.peak_window);
+
+function simulate(sharePct){
+  const share = sharePct/100, load = D.portfolio_forecast.slice();
+  const moved = D.peak_window.reduce((s,h)=>s+load[h],0)*share;
+  const shifted = load.slice();
+  D.peak_window.forEach(h=>shifted[h]*=(1-share));
+  D.offpeak_window.forEach(h=>shifted[h]+=moved/D.offpeak_window.length);
+  const cost = p => p.reduce((s,v,h)=>s+v*(D.peak_window.includes(h)?0.22:0.11),0);
+  const before = Math.max(...load), after = Math.max(...shifted);
+  document.getElementById("shareLabel").textContent =
+    `Shift ${sharePct}% of peak-window load`;
+  document.getElementById("simOut").innerHTML = `
+    <div><div class="v">${fmt(before)} → ${fmt(after)} kW</div><div class="l">Forecast peak</div></div>
+    <div><div class="v">-${fmt(100*(before-after)/before,1)}%</div><div class="l">Peak reduction</div></div>
+    <div><div class="v">${fmt(moved)} kWh</div><div class="l">Energy moved to night</div></div>
+    <div><div class="v">${money(cost(load)-cost(shifted))}</div><div class="l">Est. saving that day</div></div>`;
+}
+const slider = document.getElementById("share");
+slider.addEventListener("input", () => simulate(+slider.value));
+simulate(15);
+
+const tbody = document.getElementById("wasteTable");
+function selectBuilding(b, tr){
+  document.querySelectorAll("#wasteTable tr").forEach(r=>r.classList.remove("selected"));
+  if (tr) tr.classList.add("selected");
+  document.getElementById("buildingTitle").textContent = b.building_id.replaceAll("_"," ");
+  document.getElementById("buildingHint").textContent =
+    `${b.primary_use}, ${fmt(b.sqft)} sq ft, site ${b.site_id}. ` +
+    `${fmt(b.flagged_hours)} flagged empty hours in 2017, ` +
+    `${fmt(b.excess_kwh)} excess kWh (est. ${money(b.est_cost_usd)}, ${fmt(b.est_co2_kg/1000,1)} t CO2e).`;
+  drawChart(document.getElementById("buildingChart"), b.demo_actual, b.demo_forecast);
+}
+D.buildings.slice(0,8).forEach((b,i)=>{
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td><strong>${b.building_id.replaceAll("_"," ")}</strong></td>
+    <td>${b.primary_use}</td><td>${fmt(b.sqft)}</td><td>${fmt(b.flagged_hours)}</td>
+    <td>${fmt(b.excess_kwh)}</td><td>${money(b.est_cost_usd)}</td>
+    <td>${fmt(b.est_co2_kg/1000,1)} t</td>`;
+  tr.addEventListener("click", ()=>selectBuilding(b,tr));
+  tbody.appendChild(tr);
+  if (i===0) selectBuilding(b,tr);
+});
+
+const a = D.assumptions;
+document.getElementById("assumptions").innerHTML = `
+  <p><span class="warn">Probably empty is assumed, not measured:</span>
+  ${a.empty_hours}. Weekend classes or events can look like waste.</p>
+  <p>Typical empty level is each building's median empty-hour use by hour,
+  learned from 2016 and applied to 2017. Flags need use above 1.5x that
+  level and at least 5 excess kWh.</p>
+  <p>CO2: ${a.co2_kg_per_kwh} kg/kWh (${a.co2_source}). Prices:
+  $${a.peak_price_usd_per_kwh}/kWh peak, $${a.offpeak_price_usd_per_kwh}/kWh
+  off-peak. Change them for a real campus tariff.</p>
+  <p>Shifting load changes timing and cost. With one average CO2 factor it
+  does not change estimated CO2; claiming otherwise would need hourly
+  grid-mix data.</p>`;
+</script>
+</body>
+</html>
