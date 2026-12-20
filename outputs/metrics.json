@@ -1,0 +1,11 @@
+{
+  "buildings": 36,
+  "train_rows": 309660,
+  "test_rows": 315352,
+  "model_mae_kwh": 11.279264421776217,
+  "model_rmse_kwh": 38.131664433011395,
+  "model_wape": 0.07749649231774712,
+  "baseline_mae_kwh": 18.548673682741825,
+  "baseline_wape": 0.12744245491610123,
+  "wape_improvement_pct": 39.19099222565578
+}
