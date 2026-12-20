@@ -1,0 +1,7 @@
+data/raw/
+__pycache__/
+.pytest_cache/
+.venv/
+*.joblib
+RESUME_AND_ABB_NOTES.md
+.pytest_cache/
